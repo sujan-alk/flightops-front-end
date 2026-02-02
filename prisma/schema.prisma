@@ -1,0 +1,355 @@
+// This is your Prisma schema file
+// Learn more: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// REFERENCE / LOOKUP TABLES
+// ============================================
+
+model Admin_Roles {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique // e.g., "Commander", "Scheduler", "Crew Member", "Admin"
+  description String?
+  permissions Json?    // JSON structure for permissions
+  users       Users[]
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("admin_roles")
+}
+
+model Users {
+  id                     Int      @id @default(autoincrement())
+  firstName              String   @map("first_name")
+  middleName             String?  @map("middle_name")
+  lastName               String   @map("last_name")
+  email                  String?  @unique
+  rankId                 Int?     @map("rank_id")
+  roleId                 Int      @map("role_id")
+  artemisPersonnelId     String?  @map("artemis_personnel_id")
+  supabaseId             String?  @unique @map("supabase_id") // Link to Supabase Auth user
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  rank                          Ranks?                         @relation(fields: [rankId], references: [id])
+  role                          Admin_Roles                    @relation(fields: [roleId], references: [id])
+  historicalFlights             Historical_Flights[]
+  userCurrencyRequirements      User_Currency_Requirements[]
+  scheduledFlightCrew           Scheduled_Flight_Crew[]
+  currencyEventParticipants     Currency_Event_Participants[]
+  otherEventParticipants        Other_Event_Participants[]
+  notifications                 Notifications[]
+  createdFlights                Scheduled_Flights[]            @relation("CreatedByUser")
+  createdCurrencyEvents         Currency_Events[]              @relation("RecordedByUser")
+  importHistory                 Import_History[]
+
+  @@unique([firstName, middleName, lastName], name: "unique_full_name")
+  @@map("users")
+}
+
+model Ranks {
+  id           Int     @id @default(autoincrement())
+  name         String  @unique // e.g., "Captain", "Major"
+  code         String  @unique // e.g., "Capt", "Maj"
+  abbreviation String? // e.g., "B A"
+  users        Users[]
+
+  @@map("ranks")
+}
+
+model Aircraft_Types {
+  id                 Int                  @id @default(autoincrement())
+  name               String               @unique // e.g., "C-32", "C-40"
+  mdsCode            String               @unique @map("mds_code") // Mission Design Series
+  historicalFlights  Historical_Flights[]
+  scheduledFlights   Scheduled_Flights[]
+
+  @@map("aircraft_types")
+}
+
+model Currency_Types {
+  id                         Int                          @id @default(autoincrement())
+  taskId                     String                       @unique @map("task_id") // e.g., "G101XS"
+  taskName                   String                       @map("task_name") // e.g., "MARSHALLING EXAM"
+  resCode                    String?                      @map("res_code") // e.g., "G", "I"
+  userCurrencyRequirements   User_Currency_Requirements[]
+  currencyEvents             Currency_Events[]
+
+  @@map("currency_types")
+}
+
+model Airport_ICAO {
+  id                        Int                 @id @default(autoincrement())
+  icaoCode                  String              @unique @map("icao_code")
+  iataCode                  String?             @map("iata_code")
+  name                      String
+  city                      String?
+  country                   String?
+  latitude                  Float?
+  longitude                 Float?
+  timezone                  String?
+  scheduledFlightsFrom      Scheduled_Flights[] @relation("FromAirport")
+  scheduledFlightsTo        Scheduled_Flights[] @relation("ToAirport")
+
+  @@map("airport_icao")
+}
+
+model Duty_Positions {
+  id                    Int                     @id @default(autoincrement())
+  name                  String                  @unique // e.g., "Pilot", "Copilot", "Navigator"
+  abbreviation          String?
+  historicalFlights     Historical_Flights[]
+  scheduledFlightCrew   Scheduled_Flight_Crew[]
+
+  @@map("duty_positions")
+}
+
+model Other_Event_Types {
+  id                     Int                      @id @default(autoincrement())
+  title                  String                   @unique // e.g., "Leave", "TDY", "Training"
+  resCode                String?                  @map("res_code")
+  notes                  String?
+  scheduledOtherEvents   Scheduled_Other_Events[]
+
+  @@map("other_event_types")
+}
+
+// ============================================
+// HISTORICAL DATA TABLES (From Artemis uploads)
+// ============================================
+
+model Historical_Flights {
+  id                    Int            @id @default(autoincrement())
+  userId                Int            @map("user_id")
+  missionDate           DateTime       @map("mission_date") @db.Date
+  missionNumber         String         @map("mission_number")
+  aircraftTypeId        Int            @map("aircraft_type_id")
+  dutyPositionId        Int            @map("duty_position_id")
+  isPrimary             Boolean        @default(false) @map("is_primary")
+  isSecondary           Boolean        @default(false) @map("is_secondary")
+  isInstructor          Boolean        @default(false) @map("is_instructor")
+  isEvaluator           Boolean        @default(false) @map("is_evaluator")
+  totalTime             Decimal        @map("total_time") @db.Decimal(10, 2)
+  totalSorties          Int            @map("total_sorties")
+  nightHours            Decimal?       @map("night_hours") @db.Decimal(10, 2)
+  insHours              Decimal?       @map("ins_hours") @db.Decimal(10, 2)
+  simInsHours           Decimal?       @map("sim_ins_hours") @db.Decimal(10, 2)
+  nvgHours              Decimal?       @map("nvg_hours") @db.Decimal(10, 2)
+  combatTime            Decimal?       @map("combat_time") @db.Decimal(10, 2)
+  combatSorties         Int?           @map("combat_sorties")
+  combatSupportTime     Decimal?       @map("combat_support_time") @db.Decimal(10, 2)
+  combatSupportSorties  Int?           @map("combat_support_sorties")
+  importBatchId         Int            @map("import_batch_id")
+  createdAt             DateTime       @default(now()) @map("created_at")
+
+  // Relations
+  user          Users          @relation(fields: [userId], references: [id])
+  aircraftType  Aircraft_Types @relation(fields: [aircraftTypeId], references: [id])
+  dutyPosition  Duty_Positions @relation(fields: [dutyPositionId], references: [id])
+  importBatch   Import_History @relation(fields: [importBatchId], references: [id])
+
+  @@unique([userId, missionDate, missionNumber, dutyPositionId], name: "deduplication_key")
+  @@index([userId])
+  @@index([missionDate])
+  @@map("historical_flights")
+}
+
+model User_Currency_Requirements {
+  id                    Int            @id @default(autoincrement())
+  userId                Int            @map("user_id")
+  currencyTypeId        Int            @map("currency_type_id")
+  asc                   String?        // Aeronautical Service Code
+  ascEffectiveDate      DateTime?      @map("asc_effective_date") @db.Date
+  ascTermDate           DateTime?      @map("asc_term_date") @db.Date
+  physicalDueDate       DateTime?      @map("physical_due_date") @db.Date
+  physioDueDate         DateTime?      @map("physio_due_date") @db.Date
+  lastAccomplishedDate  DateTime?      @map("last_accomplished_date") @db.Date
+  dueDate               DateTime?      @map("due_date") @db.Date
+  isOverdue             Boolean        @default(false) @map("is_overdue")
+  importBatchId         Int            @map("import_batch_id")
+  updatedAt             DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  user          Users           @relation(fields: [userId], references: [id])
+  currencyType  Currency_Types  @relation(fields: [currencyTypeId], references: [id])
+  importBatch   Import_History  @relation(fields: [importBatchId], references: [id])
+
+  @@unique([userId, currencyTypeId], name: "deduplication_key")
+  @@index([userId])
+  @@index([dueDate])
+  @@map("user_currency_requirements")
+}
+
+// ============================================
+// OPERATIONAL TABLES (Created by schedulers)
+// ============================================
+
+model Scheduled_Flights {
+  id                  Int                     @id @default(autoincrement())
+  missionDate         DateTime                @map("mission_date") @db.Date
+  missionNumber       Int                     @map("mission_number")
+  aircraftTypeId      Int                     @map("aircraft_type_id")
+  fromAirportId       Int?                    @map("from_airport_id")
+  toAirportId         Int?                    @map("to_airport_id")
+  takeoffTimeLocal    DateTime?               @map("takeoff_time_local")
+  takeoffTimeZulu     DateTime?               @map("takeoff_time_zulu")
+  arrivalTimeLocal    DateTime?               @map("arrival_time_local")
+  arrivalTimeZulu     DateTime?               @map("arrival_time_zulu")
+  status              String                  @default("Scheduled") // 'Scheduled', 'Cancelled', 'Completed'
+  notes               String?
+  createdByUserId     Int                     @map("created_by_user_id")
+  createdAt           DateTime                @default(now()) @map("created_at")
+  updatedAt           DateTime                @updatedAt @map("updated_at")
+
+  // Relations
+  aircraftType    Aircraft_Types              @relation(fields: [aircraftTypeId], references: [id])
+  fromAirport     Airport_ICAO?               @relation("FromAirport", fields: [fromAirportId], references: [id])
+  toAirport       Airport_ICAO?               @relation("ToAirport", fields: [toAirportId], references: [id])
+  createdBy       Users                       @relation("CreatedByUser", fields: [createdByUserId], references: [id])
+  crew            Scheduled_Flight_Crew[]
+  currencyEvents  Currency_Events[]
+
+  @@index([missionDate])
+  @@index([status])
+  @@map("scheduled_flights")
+}
+
+model Scheduled_Flight_Crew {
+  id                 Int               @id @default(autoincrement())
+  scheduledFlightId  Int               @map("scheduled_flight_id")
+  userId             Int               @map("user_id")
+  dutyPositionId     Int               @map("duty_position_id")
+  isPrimary          Boolean           @default(false) @map("is_primary")
+  isInstructor       Boolean           @default(false) @map("is_instructor")
+  isEvaluator        Boolean           @default(false) @map("is_evaluator")
+  assignmentStatus   String            @default("Assigned") // 'Assigned', 'Confirmed', 'Declined'
+  notes              String?
+
+  // Relations
+  scheduledFlight  Scheduled_Flights  @relation(fields: [scheduledFlightId], references: [id], onDelete: Cascade)
+  user             Users              @relation(fields: [userId], references: [id])
+  dutyPosition     Duty_Positions     @relation(fields: [dutyPositionId], references: [id])
+
+  @@index([userId])
+  @@index([scheduledFlightId])
+  @@map("scheduled_flight_crew")
+}
+
+model Currency_Events {
+  id                  Int                           @id @default(autoincrement())
+  currencyTypeId      Int                           @map("currency_type_id")
+  eventDate           DateTime                      @map("event_date") @db.Date
+  eventType           String                        @map("event_type") // 'Scheduled_Flight', 'Training', 'Simulator', 'Exam', 'Manual_Entry'
+  scheduledFlightId   Int?                          @map("scheduled_flight_id")
+  recordedByUserId    Int                           @map("recorded_by_user_id")
+  maxParticipants     Int?                          @map("max_participants")
+  notes               String?
+  createdAt           DateTime                      @default(now()) @map("created_at")
+
+  // Relations
+  currencyType     Currency_Types                 @relation(fields: [currencyTypeId], references: [id])
+  scheduledFlight  Scheduled_Flights?             @relation(fields: [scheduledFlightId], references: [id], onDelete: SetNull)
+  recordedBy       Users                          @relation("RecordedByUser", fields: [recordedByUserId], references: [id])
+  participants     Currency_Event_Participants[]
+
+  @@map("currency_events")
+}
+
+model Currency_Event_Participants {
+  id               Int              @id @default(autoincrement())
+  currencyEventId  Int              @map("currency_event_id")
+  userId           Int              @map("user_id")
+  createdAt        DateTime         @default(now()) @map("created_at")
+
+  // Relations
+  currencyEvent  Currency_Events  @relation(fields: [currencyEventId], references: [id], onDelete: Cascade)
+  user           Users            @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([currencyEventId])
+  @@map("currency_event_participants")
+}
+
+model Scheduled_Other_Events {
+  id               Int                        @id @default(autoincrement())
+  otherEventTypeId Int                        @map("other_event_type_id")
+  eventDate        DateTime                   @map("event_date")
+  status           String                     @default("Scheduled") // 'Scheduled', 'Cancelled', 'Completed'
+  maxParticipants  Int?                       @map("max_participants")
+  notes            String?
+  createdAt        DateTime                   @default(now()) @map("created_at")
+  updatedAt        DateTime                   @updatedAt @map("updated_at")
+
+  // Relations
+  otherEventType  Other_Event_Types           @relation(fields: [otherEventTypeId], references: [id])
+  participants    Other_Event_Participants[]
+
+  @@map("scheduled_other_events")
+}
+
+model Other_Event_Participants {
+  id             Int                     @id @default(autoincrement())
+  otherEventId   Int                     @map("other_event_id")
+  userId         Int                     @map("user_id")
+  createdAt      DateTime                @default(now()) @map("created_at")
+
+  // Relations
+  otherEvent  Scheduled_Other_Events  @relation(fields: [otherEventId], references: [id], onDelete: Cascade)
+  user        Users                   @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([otherEventId])
+  @@map("other_event_participants")
+}
+
+model Notifications {
+  id                 Int       @id @default(autoincrement())
+  userId             Int       @map("user_id")
+  notificationType   String    @map("notification_type") // 'Mission_Assigned', 'Currency_Expiring', etc.
+  title              String
+  message            String
+  relatedEventType   String?   @map("related_event_type") // 'Flight', 'Currency', 'Other', null
+  relatedEventId     Int?      @map("related_event_id") // Polymorphic ID
+  isRead             Boolean   @default(false) @map("is_read")
+  createdAt          DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  user  Users  @relation(fields: [userId], references: [id])
+
+  @@index([userId, isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+// ============================================
+// AUDIT TABLES
+// ============================================
+
+model Import_History {
+  id                       Int                          @id @default(autoincrement())
+  importType               String                       @map("import_type") // 'Flight_Records', 'Currency_Requirements'
+  filename                 String
+  uploadedByUserId         Int                          @map("uploaded_by_user_id")
+  uploadDate               DateTime                     @default(now()) @map("upload_date")
+  recordsProcessed         Int                          @map("records_processed")
+  recordsAdded             Int                          @map("records_added")
+  recordsUpdated           Int                          @map("records_updated")
+  status                   String                       @default("Processing") // 'Processing', 'Completed', 'Failed'
+  errorLog                 String?                      @map("error_log")
+
+  // Relations
+  uploadedBy               Users                        @relation(fields: [uploadedByUserId], references: [id])
+  historicalFlights        Historical_Flights[]
+  userCurrencyRequirements User_Currency_Requirements[]
+
+  @@map("import_history")
+}
